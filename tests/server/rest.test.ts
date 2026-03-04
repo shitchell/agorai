@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { buildRestApi } from "../../src/server/rest.js";
 import { IdentityManager } from "../../src/core/identity.js";
 import { MessageManager } from "../../src/core/messages.js";
+import { RoomManager } from "../../src/core/rooms.js";
+import { MembershipManager } from "../../src/core/membership.js";
+import { KnockManager } from "../../src/core/knocking.js";
+import { defaultConfig } from "../../src/config.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,10 +25,15 @@ describe("REST API", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "agorai-test-"));
+    const config = { ...defaultConfig, dataDir: dir };
     app = await buildRestApi({
       dataDir: dir,
       identityManager: new IdentityManager(dir),
       messageManager: new MessageManager(dir),
+      roomManager: new RoomManager(dir, config),
+      membershipManager: new MembershipManager(dir, config.membershipTTL),
+      knockManager: new KnockManager(dir),
+      config,
     });
   });
 

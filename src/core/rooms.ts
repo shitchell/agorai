@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readState, writeState } from "../storage/state.js";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
+import { AgoraiError } from "./types.js";
 import type { Room, ServerConfig } from "./types.js";
 
 interface RoomStore {
@@ -36,13 +37,13 @@ export class RoomManager {
     const visibility = options.visibility ?? this.config.defaultRoomVisibility;
 
     if (reserved && !this.config.allowReservedRooms) {
-      throw new Error("RESERVED_ROOMS_DISABLED");
+      throw new AgoraiError("RESERVED_ROOMS_DISABLED", "RESERVED_ROOMS_DISABLED");
     }
 
     const store = await this.load();
 
     if (reserved && store.rooms.some((r) => r.name === name)) {
-      throw new Error("ROOM_NAME_TAKEN");
+      throw new AgoraiError("ROOM_NAME_TAKEN", "ROOM_NAME_TAKEN");
     }
 
     const room: Room = {

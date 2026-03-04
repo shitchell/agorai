@@ -1,6 +1,7 @@
 import { randomUUID, verify, randomBytes } from "node:crypto";
 import { readState, writeState } from "../storage/state.js";
 import { join } from "node:path";
+import { AgoraiError } from "./types.js";
 import type { Identity } from "./types.js";
 
 interface IdentityStore {
@@ -15,7 +16,7 @@ interface Challenge {
 
 export class IdentityManager {
   private challenges = new Map<string, Challenge>();
-  private sessions = new Map<string, string>(); // token -> identityId
+  private sessions = new Map<string, { identityId: string; createdAt: number }>();
 
   constructor(private dataDir: string) {}
 
@@ -34,7 +35,7 @@ export class IdentityManager {
   async register(displayName: string, publicKey: string): Promise<Identity> {
     const store = await this.load();
     if (store.identities.some((i) => i.publicKey === publicKey)) {
-      throw new Error("Public key already registered");
+      throw new AgoraiError("PUBLIC_KEY_ALREADY_REGISTERED", "Public key already registered");
     }
     const identity: Identity = {
       id: randomUUID(),
@@ -61,14 +62,14 @@ export class IdentityManager {
     const store = await this.load();
     store.identities = store.identities.filter((i) => i.id !== id);
     await this.save(store);
-    for (const [token, identityId] of this.sessions) {
-      if (identityId === id) this.sessions.delete(token);
+    for (const [token, session] of this.sessions) {
+      if (session.identityId === id) this.sessions.delete(token);
     }
   }
 
   async createChallenge(identityId: string): Promise<{ nonce: string }> {
     const identity = await this.get(identityId);
-    if (!identity) throw new Error("Identity not found");
+    if (!identity) throw new AgoraiError("IDENTITY_NOT_FOUND", "Identity not found");
     const nonce = randomBytes(32).toString("base64");
     const challenge: Challenge = {
       nonce,
@@ -102,7 +103,7 @@ export class IdentityManager {
       if (!valid) return { valid: false };
 
       const sessionToken = randomBytes(32).toString("hex");
-      this.sessions.set(sessionToken, identityId);
+      this.sessions.set(sessionToken, { identityId, createdAt: Date.now() });
       return { valid: true, sessionToken };
     } catch {
       return { valid: false };
@@ -110,6 +111,13 @@ export class IdentityManager {
   }
 
   resolveSession(token: string): string | null {
-    return this.sessions.get(token) ?? null;
+    const session = this.sessions.get(token);
+    if (!session) return null;
+    // 24 hour TTL
+    if (Date.now() - session.createdAt > 24 * 60 * 60 * 1000) {
+      this.sessions.delete(token);
+      return null;
+    }
+    return session.identityId;
   }
 }

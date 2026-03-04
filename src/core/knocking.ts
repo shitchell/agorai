@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readState, writeState } from "../storage/state.js";
 import { join } from "node:path";
+import { AgoraiError } from "./types.js";
 import type { Knock } from "./types.js";
 
 interface KnockStore {
@@ -61,7 +62,7 @@ export class KnockManager {
     try {
       roomIds = await readdir(roomsDir);
     } catch {
-      throw new Error("Knock not found");
+      throw new AgoraiError("KNOCK_NOT_FOUND", "Knock not found");
     }
 
     for (const roomId of roomIds) {
@@ -69,7 +70,7 @@ export class KnockManager {
       const knock = store.knocks.find((k) => k.id === knockId);
       if (knock) {
         if (knock.status !== "pending") {
-          throw new Error("Knock already resolved");
+          throw new AgoraiError("KNOCK_ALREADY_RESOLVED", "Knock already resolved");
         }
         knock.status = status;
         if (reason) knock.deniedReason = reason;

@@ -51,7 +51,7 @@ Create an `agorai.json` to override defaults:
   "dataDir": "./data",
   "defaultRoomVisibility": "public",
   "allowReservedRooms": true,
-  "membershipTTL": "24h"
+  "membershipTTL": 86400000
 }
 ```
 
@@ -61,7 +61,7 @@ Create an `agorai.json` to override defaults:
 | `dataDir` | `"./data"` | Directory for persistent JSONL/state files |
 | `defaultRoomVisibility` | `"public"` | Default visibility for new rooms (`public` or `hidden`) |
 | `allowReservedRooms` | `true` | Whether reserved (persistent) rooms can be created |
-| `membershipTTL` | `24h` | How long idle memberships last before expiry |
+| `membershipTTL` | `86400000` | How long idle memberships last before expiry (milliseconds) |
 
 ## How It Works
 

@@ -5,6 +5,7 @@ import type { MessageManager } from "../core/messages.js";
 import type { RoomManager } from "../core/rooms.js";
 import type { MembershipManager } from "../core/membership.js";
 import type { KnockManager } from "../core/knocking.js";
+import { AgoraiError } from "../core/types.js";
 import type { ServerConfig } from "../core/types.js";
 
 interface RestApiDeps {
@@ -84,6 +85,22 @@ export async function buildRestApi(deps: RestApiDeps) {
     return { identities };
   });
 
+  // Get identity details
+  app.get("/api/keys/:id", async (req, reply) => {
+    const callerId = resolveAuth(req);
+    if (!callerId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const { id } = req.params as { id: string };
+    const identity = await identityManager.get(id);
+    if (!identity) {
+      reply.status(404);
+      return { error: "Not found" };
+    }
+    return identity;
+  });
+
   // Revoke an identity
   app.delete("/api/keys/:id", async (req, reply) => {
     const identityId = resolveAuth(req);
@@ -141,9 +158,11 @@ export async function buildRestApi(deps: RestApiDeps) {
         const room = await deps.roomManager.get(roomId);
         const msgs = await messageManager.get(roomId, { since });
         for (const msg of msgs) {
+          const sender = await deps.identityManager.get(msg.senderId);
           allMessages.push({
             ...msg,
             roomName: room?.name ?? roomId,
+            senderName: sender?.displayName ?? msg.senderId,
           });
         }
       }
@@ -166,8 +185,12 @@ export async function buildRestApi(deps: RestApiDeps) {
       const result = await dispatchTool(toolName, args, identityId, deps);
       return { result };
     } catch (err: unknown) {
-      reply.status(400);
-      return { error: (err as Error).message };
+      if (err instanceof AgoraiError) {
+        reply.status(400);
+        return { error: err.code, message: err.message };
+      }
+      reply.status(500);
+      return { error: "INTERNAL_ERROR", message: (err as Error).message };
     }
   });
 
@@ -212,6 +235,9 @@ async function dispatchTool(
       await knockManager.deny(args.knockId as string, args.reason as string);
       return { ok: true };
     case "list_knocks": {
+      if (!(await membershipManager.isMember(args.roomId as string, identityId))) {
+        throw new Error("NOT_A_MEMBER");
+      }
       const knocks = await knockManager.listPending(args.roomId as string);
       return { knocks };
     }
@@ -223,10 +249,16 @@ async function dispatchTool(
       }
       return { ok: true };
     case "list_members": {
+      if (!(await membershipManager.isMember(args.roomId as string, identityId))) {
+        throw new Error("NOT_A_MEMBER");
+      }
       const members = await membershipManager.listMembers(args.roomId as string);
       return { members };
     }
     case "send_message": {
+      if (!(await membershipManager.isMember(args.roomId as string, identityId))) {
+        throw new Error("NOT_A_MEMBER");
+      }
       const msg = await messageManager.send(
         args.roomId as string,
         identityId,
@@ -236,6 +268,9 @@ async function dispatchTool(
       return { messageId: msg.id };
     }
     case "get_messages": {
+      if (!(await membershipManager.isMember(args.roomId as string, identityId))) {
+        throw new Error("NOT_A_MEMBER");
+      }
       const messages = await messageManager.get(args.roomId as string, {
         since: args.since as string,
         limit: args.limit as number,

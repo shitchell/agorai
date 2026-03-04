@@ -14,9 +14,7 @@ export function registerMcpCommand(program: Command) {
         join(configDir, "identity.json"),
       );
       const sessionToken = await authenticate(identity.serverUrl);
-      // TODO: uncomment when proxy module exists (Task 13)
-      // const { startProxy } = await import("../proxy/index.js");
-      // await startProxy(identity.serverUrl, sessionToken);
-      console.log(`MCP proxy would connect to ${identity.serverUrl} with token ${sessionToken.slice(0, 8)}...`);
+      const { startProxy } = await import("../proxy/index.js");
+      await startProxy(identity.serverUrl, sessionToken);
     });
 }

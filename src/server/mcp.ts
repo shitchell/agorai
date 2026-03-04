@@ -14,6 +14,7 @@ interface McpDeps {
   knockManager: KnockManager;
   messageManager: MessageManager;
   config: ServerConfig;
+  resolveIdentity?: (extra: any) => string;
 }
 
 function jsonResult(data: unknown) {
@@ -42,7 +43,6 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
     "Create a new room and auto-join the creator",
     {
       name: z.string().describe("Room name"),
-      creatorId: z.string().describe("Identity ID of the creator"),
       visibility: z
         .enum(["public", "hidden"])
         .optional()
@@ -52,12 +52,13 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
         .optional()
         .describe("Whether the room is reserved (persistent)"),
     },
-    async (args) => {
-      const room = await roomManager.create(args.name, args.creatorId, {
+    async (args, extra) => {
+      const identityId = deps.resolveIdentity?.(extra) ?? "unknown";
+      const room = await roomManager.create(args.name, identityId, {
         visibility: args.visibility,
         reserved: args.reserved,
       });
-      await membershipManager.join(room.id, args.creatorId);
+      await membershipManager.join(room.id, identityId);
       return jsonResult(room);
     },
   );
@@ -95,16 +96,16 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
     "Request to join a room by knocking",
     {
       roomId: z.string().describe("Room ID to knock on"),
-      identityId: z.string().describe("Identity ID of the knocker"),
       message: z
         .string()
         .optional()
         .describe("Optional message with the knock request"),
     },
-    async (args) => {
+    async (args, extra) => {
+      const identityId = deps.resolveIdentity?.(extra) ?? "unknown";
       const knock = await knockManager.knock(
         args.roomId,
-        args.identityId,
+        identityId,
         args.message,
       );
       return jsonResult(knock);
@@ -165,10 +166,10 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
     "Leave a room. If the room is empty and not reserved, it will be closed.",
     {
       roomId: z.string().describe("Room ID to leave"),
-      identityId: z.string().describe("Identity ID of the member leaving"),
     },
-    async (args) => {
-      await membershipManager.leave(args.roomId, args.identityId);
+    async (args, extra) => {
+      const identityId = deps.resolveIdentity?.(extra) ?? "unknown";
+      await membershipManager.leave(args.roomId, identityId);
       const room = await roomManager.get(args.roomId);
       if (room && !room.reserved) {
         const empty = await membershipManager.isEmpty(args.roomId);
@@ -202,7 +203,6 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
     "Send a message to a room",
     {
       roomId: z.string().describe("Room ID"),
-      senderId: z.string().describe("Identity ID of the sender"),
       content: z.string().describe("Message content"),
       replyTo: z
         .string()
@@ -213,10 +213,11 @@ export async function createAgoraiMcpServer(deps: McpDeps) {
         .optional()
         .describe("Optional metadata"),
     },
-    async (args) => {
+    async (args, extra) => {
+      const identityId = deps.resolveIdentity?.(extra) ?? "unknown";
       const message = await messageManager.send(
         args.roomId,
-        args.senderId,
+        identityId,
         args.content,
         {
           replyTo: args.replyTo,

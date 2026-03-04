@@ -74,4 +74,17 @@ describe("MessageManager", () => {
     const messages = await mgr.get("room-1");
     expect(messages).toEqual([]);
   });
+
+  it("blocks until a new message arrives", async () => {
+    const promise = mgr.get("room-1", { since: new Date().toISOString(), block: true, blockTimeout: 2000 });
+
+    // Send a message after a short delay
+    setTimeout(async () => {
+      await mgr.send("room-1", "alice", "Wake up!");
+    }, 100);
+
+    const messages = await promise;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].content).toBe("Wake up!");
+  });
 });

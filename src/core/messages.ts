@@ -11,6 +11,8 @@ interface SendOptions {
 interface GetOptions {
   since?: string;
   limit?: number;
+  block?: boolean;
+  blockTimeout?: number;
 }
 
 export class MessageManager {
@@ -46,6 +48,19 @@ export class MessageManager {
     } else {
       messages = await readJsonl<Message>(this.messagesPath(roomId));
     }
+
+    if (options.block && messages.length === 0 && options.since) {
+      const timeout = options.blockTimeout ?? 30000;
+      const pollInterval = 500;
+      const deadline = Date.now() + timeout;
+
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, pollInterval));
+        messages = await readJsonlSince<Message>(this.messagesPath(roomId), options.since);
+        if (messages.length > 0) break;
+      }
+    }
+
     if (options.limit) {
       messages = messages.slice(-options.limit);
     }

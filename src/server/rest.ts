@@ -1,11 +1,19 @@
 import Fastify from "fastify";
 import type { IdentityManager } from "../core/identity.js";
 import type { MessageManager } from "../core/messages.js";
+import type { RoomManager } from "../core/rooms.js";
+import type { MembershipManager } from "../core/membership.js";
+import type { KnockManager } from "../core/knocking.js";
+import type { ServerConfig } from "../core/types.js";
 
 interface RestApiDeps {
   dataDir: string;
   identityManager: IdentityManager;
   messageManager: MessageManager;
+  roomManager: RoomManager;
+  membershipManager: MembershipManager;
+  knockManager: KnockManager;
+  config: ServerConfig;
 }
 
 export async function buildRestApi(deps: RestApiDeps) {
@@ -64,5 +72,97 @@ export async function buildRestApi(deps: RestApiDeps) {
     return { messages };
   });
 
+  // Tool proxy endpoint
+  app.post("/api/tool/:toolName", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const { toolName } = req.params as { toolName: string };
+    const args = req.body as Record<string, unknown>;
+
+    try {
+      const result = await dispatchTool(toolName, args, identityId, deps);
+      return { result };
+    } catch (err: unknown) {
+      reply.status(400);
+      return { error: (err as Error).message };
+    }
+  });
+
   return app;
+}
+
+async function dispatchTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  identityId: string,
+  deps: RestApiDeps,
+): Promise<unknown> {
+  const { roomManager, membershipManager, knockManager, messageManager } = deps;
+
+  switch (toolName) {
+    case "create_room": {
+      const room = await roomManager.create(
+        args.name as string,
+        identityId,
+        { visibility: args.visibility as any, reserved: args.reserved as boolean },
+      );
+      await membershipManager.join(room.id, identityId, { reserved: room.reserved });
+      return { roomId: room.id, name: room.name };
+    }
+    case "list_rooms": {
+      const rooms = await roomManager.listPublic();
+      return { rooms: rooms.map((r) => ({ roomId: r.id, name: r.name })) };
+    }
+    case "set_room_visibility":
+      await roomManager.setVisibility(args.roomId as string, args.visibility as any);
+      return { ok: true };
+    case "knock": {
+      const knock = await knockManager.knock(args.roomId as string, identityId, args.message as string);
+      return { knockId: knock.id };
+    }
+    case "approve_knock": {
+      const knock = await knockManager.approve(args.knockId as string);
+      await membershipManager.join(knock.roomId, knock.identityId);
+      return { ok: true, identityId: knock.identityId };
+    }
+    case "deny_knock":
+      await knockManager.deny(args.knockId as string, args.reason as string);
+      return { ok: true };
+    case "list_knocks": {
+      const knocks = await knockManager.listPending(args.roomId as string);
+      return { knocks };
+    }
+    case "leave":
+      await membershipManager.leave(args.roomId as string, identityId);
+      if (await membershipManager.isEmpty(args.roomId as string)) {
+        const room = await roomManager.get(args.roomId as string);
+        if (room && !room.reserved) await roomManager.close(args.roomId as string);
+      }
+      return { ok: true };
+    case "list_members": {
+      const members = await membershipManager.listMembers(args.roomId as string);
+      return { members };
+    }
+    case "send_message": {
+      const msg = await messageManager.send(
+        args.roomId as string,
+        identityId,
+        args.content as string,
+        { replyTo: args.replyTo as string, metadata: args.metadata as Record<string, unknown> },
+      );
+      return { messageId: msg.id };
+    }
+    case "get_messages": {
+      const messages = await messageManager.get(args.roomId as string, {
+        since: args.since as string,
+        limit: args.limit as number,
+      });
+      return { messages };
+    }
+    default:
+      throw new Error(`Unknown tool: ${toolName}`);
+  }
 }

@@ -25,6 +25,10 @@ export async function startServer(config: ServerConfig, options: { mcp?: boolean
       dataDir: config.dataDir,
       identityManager,
       messageManager,
+      roomManager,
+      membershipManager,
+      knockManager,
+      config,
     });
   }
 

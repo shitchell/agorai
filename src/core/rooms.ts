@@ -69,6 +69,11 @@ export class RoomManager {
     return store.rooms.filter((r) => r.visibility === "public");
   }
 
+  async listAll(): Promise<Room[]> {
+    const store = await this.load();
+    return store.rooms;
+  }
+
   async setVisibility(id: string, visibility: "public" | "hidden"): Promise<void> {
     const store = await this.load();
     const room = store.rooms.find((r) => r.id === id);

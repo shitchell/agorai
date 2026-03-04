@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { join } from "node:path";
 import type { IdentityManager } from "../core/identity.js";
 import type { MessageManager } from "../core/messages.js";
 import type { RoomManager } from "../core/rooms.js";
@@ -70,6 +71,85 @@ export async function buildRestApi(deps: RestApiDeps) {
     const { roomId, since } = req.query as { roomId: string; since?: string };
     const messages = await messageManager.get(roomId, { since });
     return { messages };
+  });
+
+  // List all registered identities
+  app.get("/api/keys", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const identities = await identityManager.list();
+    return { identities };
+  });
+
+  // Revoke an identity
+  app.delete("/api/keys/:id", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const { id } = req.params as { id: string };
+    await identityManager.revoke(id);
+    return { ok: true };
+  });
+
+  // List ALL rooms including hidden (admin)
+  app.get("/api/rooms", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const rooms = await deps.roomManager.listAll();
+    return { rooms };
+  });
+
+  // Close a room
+  app.delete("/api/rooms/:id", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const { id } = req.params as { id: string };
+    await deps.roomManager.close(id);
+    return { ok: true };
+  });
+
+  // Get messages from all joined rooms (for hook script)
+  app.get("/api/messages/all", async (req, reply) => {
+    const identityId = resolveAuth(req);
+    if (!identityId) {
+      reply.status(401);
+      return { error: "Authentication required" };
+    }
+    const { since } = req.query as { since?: string };
+    const { readdir } = await import("node:fs/promises");
+    const roomsDir = join(deps.dataDir, "rooms");
+    let roomIds: string[];
+    try {
+      roomIds = await readdir(roomsDir);
+    } catch {
+      return { messages: [] };
+    }
+    const allMessages: any[] = [];
+    for (const roomId of roomIds) {
+      if (await deps.membershipManager.isMember(roomId, identityId)) {
+        const room = await deps.roomManager.get(roomId);
+        const msgs = await messageManager.get(roomId, { since });
+        for (const msg of msgs) {
+          allMessages.push({
+            ...msg,
+            roomName: room?.name ?? roomId,
+          });
+        }
+      }
+    }
+    allMessages.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    return { messages: allMessages };
   });
 
   // Tool proxy endpoint
